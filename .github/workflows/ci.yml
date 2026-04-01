@@ -6,23 +6,25 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v2
+        uses: actions/checkout@v3
 
-      - name: Setup Python & Install Dependencies
+      - name: Setup Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.10'
+
+      - name: Install Dependencies
         run: |
-          sudo apt update
-          sudo apt install -y python3 python3-pip
-          ln -sf /usr/bin/python3 /usr/bin/python || true
           pip install --upgrade pip
           pip install -r requirements.txt
 
       - name: Setup Node.js & Install CML
-        run: |
-          curl -fsSL https://deb.nodesource.com/setup_18.x | sudo -E bash -
-          sudo apt install -y nodejs
-          npm install -g @dvcorg/cml
+        uses: actions/setup-node@v3
+        with:
+          node-version: '18'
+      - run: npm install -g @dvcorg/cml
 
-      # CI + CT (already present)
+      # CI + CT
       - name: Train and Evaluate Model
         env:
           repo_token: ${{ secrets.GITHUB_TOKEN }}
@@ -31,21 +33,32 @@ jobs:
           echo "Model Metrics" > report.md
           cat metrics.txt >> report.md
           echo "Model Performance" >> report.md
-          echo "Publishing Results..."
           cml-publish model_results.png --md >> report.md
           cml-send-comment report.md
 
-      # NEW: Start Flask API (CD)
+      # Start API
       - name: Start Flask API
         run: |
-          echo "Starting Flask API..."
-          nohup python app.py &
+          python app.py &
           sleep 5
 
-      # NEW: Test Deployment (API call)
+      # Wait for API
+      - name: Wait for API
+        run: |
+          for i in {1..10}; do
+            curl -s http://127.0.0.1:5000 && break
+            sleep 2
+          done
+
+      # Test API
       - name: Test API Endpoint
         run: |
-          echo "Testing API..."
-          curl -X POST http://127.0.0.1:5000/predict \
+          response=$(curl -s -X POST http://127.0.0.1:5000/predict \
             -H "Content-Type: application/json" \
-            -d '{"input":[5]}'
+            -d '{"input":[5]}')
+
+          echo "Response: $response"
+
+          if [ -z "$response" ]; then
+            exit 1
+          fi
