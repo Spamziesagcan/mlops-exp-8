@@ -1,0 +1,41 @@
+on:
+  pull_request_target:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Setup Python & Install Dependencies
+        run: |
+          sudo apt update
+          sudo apt install -y python3 python3-pip
+          # Don't try to write to /usr/bin on GitHub-hosted runners
+          python3 -m pip install --upgrade pip
+          python3 -m pip install -r requirements.txt
+
+      - name: Setup Node.js & Install CML
+        run: |
+          curl -fsSL https://deb.nodesource.com/setup_18.x | sudo -E bash -
+          sudo apt install -y nodejs
+          npm install -g @dvcorg/cml
+
+      - name: Train and Evaluate Model
+        env:
+          repo_token: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 model1.py
+          echo "Model Metrics" > report.md
+          cat metrics.txt >> report.md
+          echo "" >> report.md
+          echo "Model Performance" >> report.md
+          cml publish model_results.png --md >> report.md
+          cml comment create report.md
